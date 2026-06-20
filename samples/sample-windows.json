@@ -1,0 +1,44 @@
+{
+  "schema": "hosthound.windows.v1",
+  "collectedAt": "2026-06-19T00:00:00Z",
+  "host": {
+    "name": "LAB-WIN11",
+    "user": "ACME\\alice",
+    "domain": "ACME"
+  },
+  "nodes": [
+    { "id": "Host:LAB-WIN11", "type": "Host", "label": "LAB-WIN11", "properties": { "os": "Windows 11" } },
+    { "id": "User:ACME\\alice", "type": "User", "label": "ACME\\alice", "properties": {} },
+    { "id": "Group:BUILTIN\\Users", "type": "Group", "label": "Users", "properties": {} },
+    { "id": "Group:BUILTIN\\Administrators", "type": "Group", "label": "Administrators", "properties": {} },
+    { "id": "Principal:NT AUTHORITY\\SYSTEM", "type": "Principal", "label": "SYSTEM", "properties": {} },
+    { "id": "Service:VendorUpdater", "type": "Service", "label": "VendorUpdater", "properties": { "startMode": "Auto" } },
+    { "id": "File:C:\\Program Files\\Vendor\\updater.exe", "type": "File", "label": "C:\\Program Files\\Vendor\\updater.exe", "properties": {} },
+    { "id": "Privilege:SeImpersonatePrivilege", "type": "Privilege", "label": "SeImpersonatePrivilege", "properties": { "state": "Enabled" } }
+  ],
+  "edges": [
+    { "source": "User:ACME\\alice", "target": "Group:BUILTIN\\Users", "type": "MEMBER_OF", "label": "member of", "risk": "info", "evidence": "Synthetic sample: alice is a standard user.", "properties": {} },
+    { "source": "Group:BUILTIN\\Administrators", "target": "Host:LAB-WIN11", "type": "LOCAL_ADMIN_ON", "label": "local admin on", "risk": "critical", "evidence": "Administrators control the local host.", "properties": {} },
+    { "source": "Principal:NT AUTHORITY\\SYSTEM", "target": "Host:LAB-WIN11", "type": "LOCAL_ADMIN_ON", "label": "local admin on", "risk": "critical", "evidence": "SYSTEM controls the local host.", "properties": {} },
+    { "source": "Service:VendorUpdater", "target": "Principal:NT AUTHORITY\\SYSTEM", "type": "RUNS_AS", "label": "runs as", "risk": "critical", "evidence": "Synthetic sample: VendorUpdater runs as SYSTEM.", "properties": {} },
+    { "source": "Service:VendorUpdater", "target": "File:C:\\Program Files\\Vendor\\updater.exe", "type": "EXECUTES", "label": "executes", "risk": "info", "evidence": "Synthetic sample: service executes updater.exe.", "properties": {} },
+    { "source": "Group:BUILTIN\\Users", "target": "File:C:\\Program Files\\Vendor\\updater.exe", "type": "CAN_WRITE", "label": "can write", "risk": "critical", "evidence": "Synthetic sample: BUILTIN\\Users has Modify rights on the service executable.", "properties": { "rights": "Modify" } },
+    { "source": "User:ACME\\alice", "target": "Privilege:SeImpersonatePrivilege", "type": "HAS_TOKEN_PRIVILEGE", "label": "has token privilege", "risk": "high", "evidence": "Synthetic sample: alice's current token has SeImpersonatePrivilege.", "properties": {} }
+  ],
+  "findings": [
+    {
+      "severity": "critical",
+      "title": "Writable privileged service executable",
+      "description": "BUILTIN\\Users can write an executable launched by a SYSTEM service.",
+      "evidence": "C:\\Program Files\\Vendor\\updater.exe grants Modify to Users.",
+      "remediation": "Remove write access for low-privileged principals and set ownership to Administrators/SYSTEM."
+    },
+    {
+      "severity": "high",
+      "title": "Dangerous token privilege",
+      "description": "ACME\\alice has SeImpersonatePrivilege in the current token.",
+      "evidence": "whoami /priv reported SeImpersonatePrivilege.",
+      "remediation": "Review the account context and remove unnecessary token privileges from services or groups."
+    }
+  ]
+}

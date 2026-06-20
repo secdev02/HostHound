@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HostHound Graph</title>
+  <script src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+  <style>
+    :root { --bg: #0f172a; --panel: #111827; --muted: #94a3b8; --text: #e5e7eb; --accent: #60a5fa; --bad: #ef4444; --high: #f97316; --med: #eab308; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial; color: var(--text); background: var(--bg); }
+    header { padding: 14px 18px; border-bottom: 1px solid #263244; display:flex; align-items:center; justify-content:space-between; }
+    h1 { font-size: 18px; margin: 0; }
+    .layout { display: grid; grid-template-columns: 340px 1fr 420px; height: calc(100vh - 57px); }
+    aside, section { border-right: 1px solid #263244; overflow: auto; }
+    .panel { padding: 14px; }
+    label { display:block; color: var(--muted); font-size: 12px; margin: 12px 0 6px; }
+    input, button, select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid #334155; background: #0b1220; color: var(--text); }
+    button { cursor:pointer; background: #1d4ed8; border: 0; margin-top: 10px; font-weight: 650; }
+    button.secondary { background:#263244; }
+    #cy { width: 100%; height: 100%; background: #08111f; }
+    .card { background: var(--panel); border: 1px solid #263244; border-radius: 12px; padding: 12px; margin: 10px 0; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .pill { display:inline-block; padding: 3px 7px; border-radius: 999px; font-size: 11px; background: #263244; color:#dbeafe; margin-right: 4px; }
+    .critical { background: #7f1d1d; }
+    .high { background: #7c2d12; }
+    .medium { background: #713f12; }
+    .low { background: #1e3a8a; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; word-break: break-all; }
+    .path-step { border-left: 3px solid #334155; padding-left: 9px; margin: 8px 0; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>HostHound Graph</h1>
+    <span class="muted" id="summary">Loading...</span>
+  </header>
+  <div class="layout">
+    <aside class="panel">
+      <h2 style="font-size:15px;margin-top:0">Query paths</h2>
+      <label>Search source node</label>
+      <input id="search" placeholder="alice, Users, SYSTEM..." />
+      <button class="secondary" onclick="searchNodes()">Search</button>
+      <div id="searchResults"></div>
+
+      <label>Source node id</label>
+      <input id="source" placeholder="User:ACME\alice" />
+      <label>Target node id (optional)</label>
+      <input id="target" placeholder="Principal:NT AUTHORITY\SYSTEM" />
+      <button onclick="queryPaths()">Find paths</button>
+      <button class="secondary" onclick="loadFindings()">Show findings</button>
+      <button class="secondary" onclick="loadModules()">Show modules</button>
+    </aside>
+
+    <main id="cy"></main>
+
+    <section class="panel">
+      <h2 style="font-size:15px;margin-top:0">Details</h2>
+      <div id="details" class="muted">Select a node or edge, or run a path query.</div>
+    </section>
+  </div>
+
+<script>
+let cy;
+let graphData;
+const riskOrder = {critical: 4, high: 3, medium: 2, low: 1, info: 0};
+
+async function init() {
+  graphData = await fetch('/api/graph').then(r => r.json());
+  document.getElementById('summary').textContent = `${graphData.collections || 1} collection(s) / ${graphData.nodes.length} nodes / ${graphData.edges.length} edges`;
+  const elements = [
+    ...graphData.nodes.map(n => ({ data: { id: n.id, label: n.label, type: n.type, properties: n.properties } })),
+    ...graphData.edges.map((e, i) => ({ data: { id: e.id || `e${i}`, source: e.source, target: e.target, label: e.type, risk: e.risk, evidence: e.evidence, sourceModule: e.sourceModule, derived: e.derived } }))
+  ];
+
+  cy = cytoscape({
+    container: document.getElementById('cy'),
+    elements,
+    style: [
+      { selector: 'node', style: { 'label': 'data(label)', 'font-size': 10, 'color': '#e5e7eb', 'text-outline-width': 2, 'text-outline-color': '#08111f', 'background-color': '#64748b', 'width': 28, 'height': 28 } },
+      { selector: 'node[type="User"]', style: { 'background-color': '#38bdf8' } },
+      { selector: 'node[type="Group"]', style: { 'background-color': '#a78bfa' } },
+      { selector: 'node[type="Service"]', style: { 'background-color': '#f59e0b' } },
+      { selector: 'node[type="ScheduledTask"]', style: { 'background-color': '#fbbf24' } },
+      { selector: 'node[type="File"]', style: { 'background-color': '#10b981' } },
+      { selector: 'node[type="Principal"]', style: { 'background-color': '#ef4444' } },
+      { selector: 'edge', style: { 'curve-style': 'bezier', 'target-arrow-shape': 'triangle', 'label': 'data(label)', 'font-size': 8, 'color': '#94a3b8', 'text-rotation': 'autorotate', 'line-color': '#475569', 'target-arrow-color': '#475569', 'width': 1 } },
+      { selector: 'edge[risk="critical"]', style: { 'line-color': '#ef4444', 'target-arrow-color': '#ef4444', 'width': 3 } },
+      { selector: 'edge[risk="high"]', style: { 'line-color': '#f97316', 'target-arrow-color': '#f97316', 'width': 2 } },
+      { selector: 'edge[derived]', style: { 'line-style': 'dashed' } },
+      { selector: '.highlight', style: { 'background-color': '#ffffff', 'line-color': '#ffffff', 'target-arrow-color': '#ffffff', 'transition-property': 'background-color,line-color,target-arrow-color', 'transition-duration': '0.2s' } }
+    ],
+    layout: { name: 'cose', animate: false, idealEdgeLength: 110, nodeRepulsion: 5000, gravity: 0.15 }
+  });
+
+  cy.on('tap', 'node', evt => showNode(evt.target.data()));
+  cy.on('tap', 'edge', evt => showEdge(evt.target.data()));
+}
+
+function showNode(n) {
+  document.getElementById('details').innerHTML = `<div class="card"><span class="pill">${escapeHtml(n.type)}</span><h3>${escapeHtml(n.label)}</h3><div class="mono">${escapeHtml(n.id)}</div><pre class="mono">${escapeHtml(JSON.stringify(n.properties || {}, null, 2))}</pre></div>`;
+}
+
+function showEdge(e) {
+  document.getElementById('details').innerHTML = `<div class="card"><span class="pill ${e.risk || ''}">${escapeHtml(e.risk || 'info')}</span><h3>${escapeHtml(e.label)}</h3><div class="mono">${escapeHtml(e.source)} → ${escapeHtml(e.target)}</div><p>${escapeHtml(e.evidence || '')}</p><p class="muted"><b>Module:</b> ${escapeHtml(e.sourceModule || 'unknown')}</p></div>`;
+}
+
+async function searchNodes() {
+  const q = document.getElementById('search').value.trim();
+  if (!q) return;
+  const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`).then(r => r.json());
+  document.getElementById('searchResults').innerHTML = res.nodes.map(n => `<div class="card"><b>${escapeHtml(n.label)}</b><div class="muted">${escapeHtml(n.type)}</div><div class="mono">${escapeHtml(n.id)}</div><button class="secondary" onclick="setSource('${escapeAttr(n.id)}')">Use as source</button></div>`).join('') || '<p class="muted">No matches.</p>';
+}
+
+function setSource(id) { document.getElementById('source').value = id; }
+
+async function queryPaths() {
+  const source = document.getElementById('source').value.trim();
+  const target = document.getElementById('target').value.trim();
+  if (!source) return;
+  let url = `/api/paths?source=${encodeURIComponent(source)}&max_paths=5`;
+  if (target) url += `&target=${encodeURIComponent(target)}`;
+  const res = await fetch(url).then(r => r.json());
+  if (res.detail) { document.getElementById('details').innerHTML = `<div class="card">${escapeHtml(res.detail)}</div>`; return; }
+  highlightPaths(res.paths || []);
+  document.getElementById('details').innerHTML = renderPaths(res.paths || []);
+}
+
+function renderPaths(paths) {
+  if (!paths.length) return '<div class="card">No paths found.</div>';
+  return paths.map((p, idx) => `<div class="card"><span class="pill">score ${p.score}</span><h3>Path ${idx + 1}</h3>${p.explanation.map(x => `<div class="path-step">${escapeHtml(x)}</div>`).join('')}</div>`).join('');
+}
+
+function highlightPaths(paths) {
+  cy.elements().removeClass('highlight');
+  for (const p of paths) {
+    for (const n of p.nodes) cy.getElementById(n.id).addClass('highlight');
+    for (const e of p.edges) cy.getElementById(e.id).addClass('highlight');
+  }
+  const highlighted = cy.elements('.highlight');
+  if (highlighted.length) cy.fit(highlighted, 60);
+}
+
+async function loadFindings() {
+  const res = await fetch('/api/findings').then(r => r.json());
+  const severity = {critical: 0, high: 1, medium: 2, low: 3, info: 4};
+  const findings = (res.findings || []).sort((a,b) => (severity[a.severity] ?? 9) - (severity[b.severity] ?? 9));
+  document.getElementById('details').innerHTML = findings.map(f => `<div class="card"><span class="pill ${f.severity}">${escapeHtml(f.severity)}</span><h3>${escapeHtml(f.title)}</h3><p>${escapeHtml(f.description || '')}</p><p class="muted"><b>Evidence:</b> ${escapeHtml(f.evidence || '')}</p><p class="muted"><b>Remediation:</b> ${escapeHtml(f.remediation || '')}</p></div>`).join('') || '<div class="card">No findings.</div>';
+}
+
+async function loadModules() {
+  const res = await fetch('/api/modules').then(r => r.json());
+  const counts = res.edgeCounts || {};
+  const serverMods = res.serverModules || [];
+  const collectorMods = res.collectorModules || [];
+  const cards = [];
+  for (const m of serverMods) {
+    cards.push(`<div class="card"><span class="pill">server python</span><span class="pill">${counts[m.name] || 0} edges</span><h3>${escapeHtml(m.name)}</h3><p>${escapeHtml(m.description || '')}</p><p class="muted"><b>Version:</b> ${escapeHtml(m.version || '')}</p>${m.error ? `<pre class="mono">${escapeHtml(m.error)}</pre>` : ''}</div>`);
+  }
+  for (const m of collectorMods) {
+    cards.push(`<div class="card"><span class="pill">collector</span><span class="pill">${counts[m.name] || 0} edges</span><h3>${escapeHtml(m.name)}</h3><p class="muted">Collector module observed in this dataset.</p></div>`);
+  }
+  document.getElementById('details').innerHTML = cards.join('') || '<div class="card">No module metadata found.</div>';
+}
+
+function escapeHtml(s) { return String(s ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
+function escapeAttr(s) { return escapeHtml(s).replace(/\\/g, '\\\\'); }
+
+init();
+</script>
+</body>
+</html>

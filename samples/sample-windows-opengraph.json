@@ -1,0 +1,305 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "Host:LAB-WIN11",
+        "kinds": [
+          "HostHoundHost",
+          "HostHound"
+        ],
+        "properties": {
+          "os": "Windows 11",
+          "objectid": "Host:LAB-WIN11",
+          "name": "LAB-WIN11",
+          "displayname": "LAB-WIN11",
+          "hosthound_type": "Host",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "id": "User:ACME\\alice",
+        "kinds": [
+          "HostHoundUser",
+          "HostHound"
+        ],
+        "properties": {
+          "objectid": "User:ACME\\alice",
+          "name": "ACME\\alice",
+          "displayname": "ACME\\alice",
+          "hosthound_type": "User",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "id": "Group:BUILTIN\\Users",
+        "kinds": [
+          "HostHoundGroup",
+          "HostHound"
+        ],
+        "properties": {
+          "objectid": "Group:BUILTIN\\Users",
+          "name": "Users",
+          "displayname": "Users",
+          "hosthound_type": "Group",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "id": "Group:BUILTIN\\Administrators",
+        "kinds": [
+          "HostHoundGroup",
+          "HostHound"
+        ],
+        "properties": {
+          "objectid": "Group:BUILTIN\\Administrators",
+          "name": "Administrators",
+          "displayname": "Administrators",
+          "hosthound_type": "Group",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "id": "Principal:NT AUTHORITY\\SYSTEM",
+        "kinds": [
+          "HostHoundPrincipal",
+          "HostHound"
+        ],
+        "properties": {
+          "objectid": "Principal:NT AUTHORITY\\SYSTEM",
+          "name": "SYSTEM",
+          "displayname": "SYSTEM",
+          "hosthound_type": "Principal",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "id": "Service:VendorUpdater",
+        "kinds": [
+          "HostHoundService",
+          "HostHound"
+        ],
+        "properties": {
+          "startMode": "Auto",
+          "objectid": "Service:VendorUpdater",
+          "name": "VendorUpdater",
+          "displayname": "VendorUpdater",
+          "hosthound_type": "Service",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "id": "File:C:\\Program Files\\Vendor\\updater.exe",
+        "kinds": [
+          "HostHoundFile",
+          "HostHound"
+        ],
+        "properties": {
+          "objectid": "File:C:\\Program Files\\Vendor\\updater.exe",
+          "name": "C:\\Program Files\\Vendor\\updater.exe",
+          "displayname": "C:\\Program Files\\Vendor\\updater.exe",
+          "hosthound_type": "File",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "id": "Privilege:SeImpersonatePrivilege",
+        "kinds": [
+          "HostHoundPrivilege",
+          "HostHound"
+        ],
+        "properties": {
+          "state": "Enabled",
+          "objectid": "Privilege:SeImpersonatePrivilege",
+          "name": "SeImpersonatePrivilege",
+          "displayname": "SeImpersonatePrivilege",
+          "hosthound_type": "Privilege",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "id": "Finding:LAB-WIN11:0:Writable privileged service executable",
+        "kinds": [
+          "HostHoundFinding",
+          "HostHound"
+        ],
+        "properties": {
+          "severity": "critical",
+          "title": "Writable privileged service executable",
+          "description": "BUILTIN\\Users can write an executable launched by a SYSTEM service.",
+          "evidence": "C:\\Program Files\\Vendor\\updater.exe grants Modify to Users.",
+          "remediation": "Remove write access for low-privileged principals and set ownership to Administrators/SYSTEM.",
+          "objectid": "Finding:LAB-WIN11:0:Writable privileged service executable",
+          "name": "Writable privileged service executable",
+          "displayname": "Writable privileged service executable",
+          "hosthound_type": "Finding",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "id": "Finding:LAB-WIN11:1:Dangerous token privilege",
+        "kinds": [
+          "HostHoundFinding",
+          "HostHound"
+        ],
+        "properties": {
+          "severity": "high",
+          "title": "Dangerous token privilege",
+          "description": "ACME\\alice has SeImpersonatePrivilege in the current token.",
+          "evidence": "whoami /priv reported SeImpersonatePrivilege.",
+          "remediation": "Review the account context and remove unnecessary token privileges from services or groups.",
+          "objectid": "Finding:LAB-WIN11:1:Dangerous token privilege",
+          "name": "Dangerous token privilege",
+          "displayname": "Dangerous token privilege",
+          "hosthound_type": "Finding",
+          "host": "LAB-WIN11"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "kind": "HostHoundMemberOf",
+        "start": {
+          "value": "User:ACME\\alice",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "Group:BUILTIN\\Users",
+          "match_by": "id"
+        },
+        "properties": {
+          "hosthound_edge_id": "edge:0",
+          "hosthound_type": "MEMBER_OF",
+          "label": "member of",
+          "risk": "info",
+          "evidence": "Synthetic sample: alice is a standard user.",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "kind": "HostHoundLocalAdminOn",
+        "start": {
+          "value": "Group:BUILTIN\\Administrators",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "Host:LAB-WIN11",
+          "match_by": "id"
+        },
+        "properties": {
+          "hosthound_edge_id": "edge:1",
+          "hosthound_type": "LOCAL_ADMIN_ON",
+          "label": "local admin on",
+          "risk": "critical",
+          "evidence": "Administrators control the local host.",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "kind": "HostHoundLocalAdminOn",
+        "start": {
+          "value": "Principal:NT AUTHORITY\\SYSTEM",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "Host:LAB-WIN11",
+          "match_by": "id"
+        },
+        "properties": {
+          "hosthound_edge_id": "edge:2",
+          "hosthound_type": "LOCAL_ADMIN_ON",
+          "label": "local admin on",
+          "risk": "critical",
+          "evidence": "SYSTEM controls the local host.",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "kind": "HostHoundRunsAs",
+        "start": {
+          "value": "Service:VendorUpdater",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "Principal:NT AUTHORITY\\SYSTEM",
+          "match_by": "id"
+        },
+        "properties": {
+          "hosthound_edge_id": "edge:3",
+          "hosthound_type": "RUNS_AS",
+          "label": "runs as",
+          "risk": "critical",
+          "evidence": "Synthetic sample: VendorUpdater runs as SYSTEM.",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "kind": "HostHoundExecutes",
+        "start": {
+          "value": "Service:VendorUpdater",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "File:C:\\Program Files\\Vendor\\updater.exe",
+          "match_by": "id"
+        },
+        "properties": {
+          "hosthound_edge_id": "edge:4",
+          "hosthound_type": "EXECUTES",
+          "label": "executes",
+          "risk": "info",
+          "evidence": "Synthetic sample: service executes updater.exe.",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "kind": "HostHoundCanWrite",
+        "start": {
+          "value": "Group:BUILTIN\\Users",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "File:C:\\Program Files\\Vendor\\updater.exe",
+          "match_by": "id"
+        },
+        "properties": {
+          "rights": "Modify",
+          "hosthound_edge_id": "edge:5",
+          "hosthound_type": "CAN_WRITE",
+          "label": "can write",
+          "risk": "critical",
+          "evidence": "Synthetic sample: BUILTIN\\Users has Modify rights on the service executable.",
+          "host": "LAB-WIN11"
+        }
+      },
+      {
+        "kind": "HostHoundHASTOKENPRIVILEGE",
+        "start": {
+          "value": "User:ACME\\alice",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "Privilege:SeImpersonatePrivilege",
+          "match_by": "id"
+        },
+        "properties": {
+          "hosthound_edge_id": "edge:6",
+          "hosthound_type": "HAS_TOKEN_PRIVILEGE",
+          "label": "has token privilege",
+          "risk": "high",
+          "evidence": "Synthetic sample: alice's current token has SeImpersonatePrivilege.",
+          "host": "LAB-WIN11"
+        }
+      }
+    ]
+  },
+  "metadata": {
+    "source_kind": "HostHound",
+    "collector": "HostHound",
+    "schema": "bloodhound.opengraph.hosthound.v1",
+    "hosts": [
+      "LAB-WIN11"
+    ],
+    "node_count": 10,
+    "edge_count": 7
+  }
+}
