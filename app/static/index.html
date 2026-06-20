@@ -4,12 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>HostHound Graph</title>
-  <script src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
   <style>
     :root { --bg: #0f172a; --panel: #111827; --muted: #94a3b8; --text: #e5e7eb; --accent: #60a5fa; --bad: #ef4444; --high: #f97316; --med: #eab308; }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial; color: var(--text); background: var(--bg); }
-    header { padding: 14px 18px; border-bottom: 1px solid #263244; display:flex; align-items:center; justify-content:space-between; }
+    header { padding: 14px 18px; border-bottom: 1px solid #263244; display:flex; align-items:center; justify-content:space-between; gap: 16px; }
     h1 { font-size: 18px; margin: 0; }
     .layout { display: grid; grid-template-columns: 340px 1fr 420px; height: calc(100vh - 57px); }
     aside, section { border-right: 1px solid #263244; overflow: auto; }
@@ -18,7 +18,8 @@
     input, button, select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid #334155; background: #0b1220; color: var(--text); }
     button { cursor:pointer; background: #1d4ed8; border: 0; margin-top: 10px; font-weight: 650; }
     button.secondary { background:#263244; }
-    #cy { width: 100%; height: 100%; background: #08111f; }
+    #graph { width: 100%; height: 100%; background: #08111f; position: relative; overflow: hidden; }
+    #graph svg { width: 100%; height: 100%; display:block; }
     .card { background: var(--panel); border: 1px solid #263244; border-radius: 12px; padding: 12px; margin: 10px 0; }
     .muted { color: var(--muted); font-size: 12px; }
     .pill { display:inline-block; padding: 3px 7px; border-radius: 999px; font-size: 11px; background: #263244; color:#dbeafe; margin-right: 4px; }
@@ -29,6 +30,23 @@
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; word-break: break-all; }
     .path-step { border-left: 3px solid #334155; padding-left: 9px; margin: 8px 0; }
     a { color: var(--accent); }
+    .toolbar { position: absolute; top: 12px; right: 12px; display: flex; gap: 8px; z-index: 3; }
+    .toolbar button { width: auto; margin: 0; padding: 7px 10px; background: rgba(38, 50, 68, 0.92); border: 1px solid #334155; }
+    .legend { position: absolute; left: 12px; bottom: 12px; z-index: 3; background: rgba(17, 24, 39, 0.9); border: 1px solid #263244; border-radius: 12px; padding: 10px; max-width: 280px; }
+    .legend-row { display:flex; align-items:center; gap:8px; margin: 4px 0; color: var(--muted); font-size: 12px; }
+    .dot { width: 10px; height: 10px; border-radius: 999px; display:inline-block; }
+    .link { stroke: #475569; stroke-opacity: 0.85; fill: none; }
+    .link.critical { stroke: #ef4444; stroke-width: 3px; }
+    .link.high { stroke: #f97316; stroke-width: 2px; }
+    .link.derived { stroke-dasharray: 5 4; }
+    .link-label { fill: #94a3b8; font-size: 9px; paint-order: stroke; stroke: #08111f; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+    .node circle { stroke: #0f172a; stroke-width: 1.5px; cursor: grab; }
+    .node text { fill: #e5e7eb; font-size: 10px; paint-order: stroke; stroke: #08111f; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+    .node.dim, .link.dim, .link-label.dim { opacity: 0.18; }
+    .node.highlight circle { stroke: #ffffff; stroke-width: 3px; filter: drop-shadow(0 0 6px rgba(255,255,255,0.7)); }
+    .link.highlight { stroke: #ffffff; stroke-width: 4px; stroke-opacity: 1; }
+    .link-label.highlight { fill: #ffffff; }
+    .empty-state { position:absolute; inset: 0; display:none; align-items:center; justify-content:center; text-align:center; color: var(--muted); padding: 24px; }
   </style>
 </head>
 <body>
@@ -49,11 +67,25 @@
       <label>Target node id (optional)</label>
       <input id="target" placeholder="Principal:NT AUTHORITY\SYSTEM" />
       <button onclick="queryPaths()">Find paths</button>
+      <button class="secondary" onclick="clearHighlight()">Clear highlight</button>
       <button class="secondary" onclick="loadFindings()">Show findings</button>
       <button class="secondary" onclick="loadModules()">Show modules</button>
     </aside>
 
-    <main id="cy"></main>
+    <main id="graph">
+      <div class="toolbar">
+        <button onclick="fitGraph()">Fit</button>
+        <button onclick="restartLayout()">Restart layout</button>
+      </div>
+      <div class="legend">
+        <div class="legend-row"><span class="dot" style="background:#38bdf8"></span>User</div>
+        <div class="legend-row"><span class="dot" style="background:#a78bfa"></span>Group</div>
+        <div class="legend-row"><span class="dot" style="background:#f59e0b"></span>Service / task</div>
+        <div class="legend-row"><span class="dot" style="background:#10b981"></span>File</div>
+        <div class="legend-row"><span class="dot" style="background:#ef4444"></span>Principal / target</div>
+      </div>
+      <div id="emptyState" class="empty-state">No nodes or edges were returned by <span class="mono">/api/graph</span>.</div>
+    </main>
 
     <section class="panel">
       <h2 style="font-size:15px;margin-top:0">Details</h2>
@@ -62,58 +94,292 @@
   </div>
 
 <script>
-let cy;
 let graphData;
+let simulation;
+let svg, viewport, linkLayer, nodeLayer, labelLayer;
+let linkSelection, nodeSelection, linkLabelSelection;
+let nodeById = new Map();
+let edgeById = new Map();
+let currentTransform = d3.zoomIdentity;
 const riskOrder = {critical: 4, high: 3, medium: 2, low: 1, info: 0};
+const nodeColors = {
+  User: '#38bdf8',
+  Group: '#a78bfa',
+  Service: '#f59e0b',
+  ScheduledTask: '#fbbf24',
+  File: '#10b981',
+  Directory: '#34d399',
+  RegistryKey: '#22c55e',
+  Privilege: '#fb7185',
+  Principal: '#ef4444',
+  Host: '#64748b',
+  Finding: '#f97316'
+};
 
 async function init() {
   graphData = await fetch('/api/graph').then(r => r.json());
   document.getElementById('summary').textContent = `${graphData.collections || 1} collection(s) / ${graphData.nodes.length} nodes / ${graphData.edges.length} edges`;
-  const elements = [
-    ...graphData.nodes.map(n => ({ data: { id: n.id, label: n.label, type: n.type, properties: n.properties } })),
-    ...graphData.edges.map((e, i) => ({ data: { id: e.id || `e${i}`, source: e.source, target: e.target, label: e.type, risk: e.risk, evidence: e.evidence, sourceModule: e.sourceModule, derived: e.derived } }))
-  ];
+  renderD3Graph(graphData);
+}
 
-  cy = cytoscape({
-    container: document.getElementById('cy'),
-    elements,
-    style: [
-      { selector: 'node', style: { 'label': 'data(label)', 'font-size': 10, 'color': '#e5e7eb', 'text-outline-width': 2, 'text-outline-color': '#08111f', 'background-color': '#64748b', 'width': 28, 'height': 28 } },
-      { selector: 'node[type="User"]', style: { 'background-color': '#38bdf8' } },
-      { selector: 'node[type="Group"]', style: { 'background-color': '#a78bfa' } },
-      { selector: 'node[type="Service"]', style: { 'background-color': '#f59e0b' } },
-      { selector: 'node[type="ScheduledTask"]', style: { 'background-color': '#fbbf24' } },
-      { selector: 'node[type="File"]', style: { 'background-color': '#10b981' } },
-      { selector: 'node[type="Principal"]', style: { 'background-color': '#ef4444' } },
-      { selector: 'edge', style: { 'curve-style': 'bezier', 'target-arrow-shape': 'triangle', 'label': 'data(label)', 'font-size': 8, 'color': '#94a3b8', 'text-rotation': 'autorotate', 'line-color': '#475569', 'target-arrow-color': '#475569', 'width': 1 } },
-      { selector: 'edge[risk="critical"]', style: { 'line-color': '#ef4444', 'target-arrow-color': '#ef4444', 'width': 3 } },
-      { selector: 'edge[risk="high"]', style: { 'line-color': '#f97316', 'target-arrow-color': '#f97316', 'width': 2 } },
-      { selector: 'edge[derived]', style: { 'line-style': 'dashed' } },
-      { selector: '.highlight', style: { 'background-color': '#ffffff', 'line-color': '#ffffff', 'target-arrow-color': '#ffffff', 'transition-property': 'background-color,line-color,target-arrow-color', 'transition-duration': '0.2s' } }
-    ],
-    layout: { name: 'cose', animate: false, idealEdgeLength: 110, nodeRepulsion: 5000, gravity: 0.15 }
+function renderD3Graph(data) {
+  const root = document.getElementById('graph');
+  d3.select(root).select('svg').remove();
+  document.getElementById('emptyState').style.display = data.nodes.length ? 'none' : 'flex';
+
+  const width = Math.max(root.clientWidth, 400);
+  const height = Math.max(root.clientHeight, 300);
+
+  const nodes = data.nodes.map(n => ({
+    ...n,
+    radius: radiusForType(n.type),
+    degree: 0
+  }));
+  const links = data.edges.map((e, i) => ({
+    ...e,
+    id: e.id || `e${i}`,
+    source: e.source,
+    target: e.target,
+    label: e.type || e.label || 'RELATED_TO'
+  }));
+
+  nodeById = new Map(nodes.map(n => [n.id, n]));
+  edgeById = new Map(links.map(e => [e.id, e]));
+  for (const l of links) {
+    if (nodeById.has(l.source)) nodeById.get(l.source).degree += 1;
+    if (nodeById.has(l.target)) nodeById.get(l.target).degree += 1;
+  }
+
+  svg = d3.select(root).append('svg')
+    .attr('viewBox', [0, 0, width, height])
+    .attr('role', 'img')
+    .attr('aria-label', 'HostHound D3 force-directed relationship graph');
+
+  const defs = svg.append('defs');
+  defs.append('marker')
+    .attr('id', 'arrow')
+    .attr('viewBox', '0 -5 10 10')
+    .attr('refX', 19)
+    .attr('refY', 0)
+    .attr('markerWidth', 6)
+    .attr('markerHeight', 6)
+    .attr('orient', 'auto')
+    .append('path')
+    .attr('fill', '#64748b')
+    .attr('d', 'M0,-5L10,0L0,5');
+
+  defs.append('marker')
+    .attr('id', 'arrow-highlight')
+    .attr('viewBox', '0 -5 10 10')
+    .attr('refX', 19)
+    .attr('refY', 0)
+    .attr('markerWidth', 7)
+    .attr('markerHeight', 7)
+    .attr('orient', 'auto')
+    .append('path')
+    .attr('fill', '#ffffff')
+    .attr('d', 'M0,-5L10,0L0,5');
+
+  viewport = svg.append('g');
+  linkLayer = viewport.append('g').attr('class', 'links');
+  labelLayer = viewport.append('g').attr('class', 'link-labels');
+  nodeLayer = viewport.append('g').attr('class', 'nodes');
+
+  const zoom = d3.zoom()
+    .scaleExtent([0.08, 5])
+    .on('zoom', (event) => {
+      currentTransform = event.transform;
+      viewport.attr('transform', currentTransform);
+    });
+  svg.call(zoom);
+
+  linkSelection = linkLayer.selectAll('path')
+    .data(links, d => d.id)
+    .join('path')
+    .attr('class', d => `link ${d.risk || ''} ${d.derived ? 'derived' : ''}`)
+    .attr('marker-end', 'url(#arrow)')
+    .on('click', (event, d) => { event.stopPropagation(); showEdge(d); });
+
+  linkLabelSelection = labelLayer.selectAll('text')
+    .data(links, d => d.id)
+    .join('text')
+    .attr('class', 'link-label')
+    .text(d => d.label)
+    .on('click', (event, d) => { event.stopPropagation(); showEdge(d); });
+
+  nodeSelection = nodeLayer.selectAll('g')
+    .data(nodes, d => d.id)
+    .join('g')
+    .attr('class', 'node')
+    .call(dragBehavior());
+
+  nodeSelection.append('circle')
+    .attr('r', d => d.radius)
+    .attr('fill', d => nodeColors[d.type] || '#64748b');
+
+  nodeSelection.append('text')
+    .attr('x', d => d.radius + 5)
+    .attr('y', 3)
+    .text(d => d.label || d.id);
+
+  nodeSelection
+    .on('click', (event, d) => { event.stopPropagation(); showNode(d); })
+    .on('dblclick', (event, d) => { event.stopPropagation(); focusNeighborhood(d.id); });
+
+  svg.on('click', () => {
+    nodeSelection.classed('dim', false);
+    linkSelection.classed('dim', false);
+    linkLabelSelection.classed('dim', false);
   });
 
-  cy.on('tap', 'node', evt => showNode(evt.target.data()));
-  cy.on('tap', 'edge', evt => showEdge(evt.target.data()));
+  simulation = d3.forceSimulation(nodes)
+    .force('link', d3.forceLink(links).id(d => d.id).distance(d => linkDistance(d)).strength(0.45))
+    .force('charge', d3.forceManyBody().strength(d => -220 - (d.degree * 18)))
+    .force('center', d3.forceCenter(width / 2, height / 2))
+    .force('collision', d3.forceCollide().radius(d => d.radius + 14))
+    .on('tick', ticked);
+
+  setTimeout(() => fitGraph(), 900);
+}
+
+function ticked() {
+  linkSelection.attr('d', d => curvedPath(d));
+  linkLabelSelection
+    .attr('x', d => midpoint(d).x)
+    .attr('y', d => midpoint(d).y);
+  nodeSelection.attr('transform', d => `translate(${d.x},${d.y})`);
+}
+
+function curvedPath(d) {
+  const sx = d.source.x, sy = d.source.y;
+  const tx = d.target.x, ty = d.target.y;
+  const dx = tx - sx, dy = ty - sy;
+  const dr = Math.sqrt(dx * dx + dy * dy) * 1.25;
+  if (!Number.isFinite(dr) || dr === 0) return `M${sx},${sy}L${tx},${ty}`;
+  return `M${sx},${sy}A${dr},${dr} 0 0,1 ${tx},${ty}`;
+}
+
+function midpoint(d) {
+  const sx = d.source.x || 0, sy = d.source.y || 0;
+  const tx = d.target.x || 0, ty = d.target.y || 0;
+  return { x: (sx + tx) / 2, y: (sy + ty) / 2 };
+}
+
+function dragBehavior() {
+  return d3.drag()
+    .on('start', (event, d) => {
+      if (!event.active) simulation.alphaTarget(0.25).restart();
+      d.fx = d.x;
+      d.fy = d.y;
+    })
+    .on('drag', (event, d) => {
+      d.fx = event.x;
+      d.fy = event.y;
+    })
+    .on('end', (event, d) => {
+      if (!event.active) simulation.alphaTarget(0);
+      d.fx = null;
+      d.fy = null;
+    });
+}
+
+function radiusForType(type) {
+  if (type === 'Principal') return 18;
+  if (type === 'Service' || type === 'ScheduledTask') return 16;
+  if (type === 'Group') return 15;
+  if (type === 'User') return 14;
+  if (type === 'File') return 12;
+  return 13;
+}
+
+function linkDistance(d) {
+  const risk = riskOrder[d.risk || 'info'] || 0;
+  return Math.max(70, 145 - risk * 12);
+}
+
+function fitGraph() {
+  if (!svg || !nodeSelection || nodeSelection.empty()) return;
+  const bounds = viewport.node().getBBox();
+  const root = document.getElementById('graph');
+  const width = root.clientWidth;
+  const height = root.clientHeight;
+  const fullWidth = bounds.width || 1;
+  const fullHeight = bounds.height || 1;
+  const scale = Math.min(2, 0.88 / Math.max(fullWidth / width, fullHeight / height));
+  const translate = [
+    width / 2 - scale * (bounds.x + fullWidth / 2),
+    height / 2 - scale * (bounds.y + fullHeight / 2)
+  ];
+  const transform = d3.zoomIdentity.translate(translate[0], translate[1]).scale(scale);
+  svg.transition().duration(500).call(d3.zoom().transform, transform);
+}
+
+function restartLayout() {
+  if (!simulation) return;
+  for (const node of simulation.nodes()) {
+    node.fx = null;
+    node.fy = null;
+  }
+  simulation.alpha(1).restart();
+}
+
+function clearHighlight() {
+  nodeSelection.classed('highlight dim', false);
+  linkSelection.classed('highlight dim', false).attr('marker-end', 'url(#arrow)');
+  linkLabelSelection.classed('highlight dim', false);
+}
+
+function focusNeighborhood(nodeId) {
+  const neighbors = new Set([nodeId]);
+  const linkIds = new Set();
+  for (const e of edgeById.values()) {
+    const sourceId = typeof e.source === 'object' ? e.source.id : e.source;
+    const targetId = typeof e.target === 'object' ? e.target.id : e.target;
+    if (sourceId === nodeId || targetId === nodeId) {
+      neighbors.add(sourceId);
+      neighbors.add(targetId);
+      linkIds.add(e.id);
+    }
+  }
+  nodeSelection.classed('dim', d => !neighbors.has(d.id));
+  linkSelection.classed('dim', d => !linkIds.has(d.id));
+  linkLabelSelection.classed('dim', d => !linkIds.has(d.id));
 }
 
 function showNode(n) {
-  document.getElementById('details').innerHTML = `<div class="card"><span class="pill">${escapeHtml(n.type)}</span><h3>${escapeHtml(n.label)}</h3><div class="mono">${escapeHtml(n.id)}</div><pre class="mono">${escapeHtml(JSON.stringify(n.properties || {}, null, 2))}</pre></div>`;
+  document.getElementById('details').innerHTML = `<div class="card"><span class="pill">${escapeHtml(n.type)}</span><h3>${escapeHtml(n.label)}</h3><div class="mono">${escapeHtml(n.id)}</div><pre class="mono">${escapeHtml(JSON.stringify(n.properties || {}, null, 2))}</pre><p class="muted">Double-click this node in the graph to dim everything except its immediate neighborhood.</p></div>`;
 }
 
 function showEdge(e) {
-  document.getElementById('details').innerHTML = `<div class="card"><span class="pill ${e.risk || ''}">${escapeHtml(e.risk || 'info')}</span><h3>${escapeHtml(e.label)}</h3><div class="mono">${escapeHtml(e.source)} → ${escapeHtml(e.target)}</div><p>${escapeHtml(e.evidence || '')}</p><p class="muted"><b>Module:</b> ${escapeHtml(e.sourceModule || 'unknown')}</p></div>`;
+  const sourceId = typeof e.source === 'object' ? e.source.id : e.source;
+  const targetId = typeof e.target === 'object' ? e.target.id : e.target;
+  document.getElementById('details').innerHTML = `<div class="card"><span class="pill ${e.risk || ''}">${escapeHtml(e.risk || 'info')}</span><h3>${escapeHtml(e.label || e.type)}</h3><div class="mono">${escapeHtml(sourceId)} → ${escapeHtml(targetId)}</div><p>${escapeHtml(e.evidence || '')}</p><p class="muted"><b>Module:</b> ${escapeHtml(e.sourceModule || 'unknown')}</p></div>`;
 }
 
 async function searchNodes() {
   const q = document.getElementById('search').value.trim();
   if (!q) return;
   const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`).then(r => r.json());
-  document.getElementById('searchResults').innerHTML = res.nodes.map(n => `<div class="card"><b>${escapeHtml(n.label)}</b><div class="muted">${escapeHtml(n.type)}</div><div class="mono">${escapeHtml(n.id)}</div><button class="secondary" onclick="setSource('${escapeAttr(n.id)}')">Use as source</button></div>`).join('') || '<p class="muted">No matches.</p>';
+  document.getElementById('searchResults').innerHTML = res.nodes.map(n => `<div class="card"><b>${escapeHtml(n.label)}</b><div class="muted">${escapeHtml(n.type)}</div><div class="mono">${escapeHtml(n.id)}</div><button class="secondary" onclick="setSource('${escapeAttr(n.id)}')">Use as source</button><button class="secondary" onclick="highlightNodeById('${escapeAttr(n.id)}')">Highlight</button></div>`).join('') || '<p class="muted">No matches.</p>';
 }
 
 function setSource(id) { document.getElementById('source').value = id; }
+
+function highlightNodeById(id) {
+  const target = nodeById.get(id);
+  if (!target) return;
+  clearHighlight();
+  nodeSelection.classed('dim', d => d.id !== id).classed('highlight', d => d.id === id);
+  linkSelection.classed('dim', true);
+  linkLabelSelection.classed('dim', true);
+  const root = document.getElementById('graph');
+  const scale = currentTransform.k || 1;
+  const transform = d3.zoomIdentity
+    .translate(root.clientWidth / 2 - target.x * scale, root.clientHeight / 2 - target.y * scale)
+    .scale(scale);
+  svg.transition().duration(500).call(d3.zoom().transform, transform);
+  showNode(target);
+}
 
 async function queryPaths() {
   const source = document.getElementById('source').value.trim();
@@ -133,13 +399,42 @@ function renderPaths(paths) {
 }
 
 function highlightPaths(paths) {
-  cy.elements().removeClass('highlight');
+  clearHighlight();
+  const nodeIds = new Set();
+  const edgeIds = new Set();
   for (const p of paths) {
-    for (const n of p.nodes) cy.getElementById(n.id).addClass('highlight');
-    for (const e of p.edges) cy.getElementById(e.id).addClass('highlight');
+    for (const n of p.nodes || []) nodeIds.add(n.id);
+    for (const e of p.edges || []) edgeIds.add(e.id);
   }
-  const highlighted = cy.elements('.highlight');
-  if (highlighted.length) cy.fit(highlighted, 60);
+  if (!nodeIds.size && !edgeIds.size) return;
+
+  nodeSelection
+    .classed('dim', d => !nodeIds.has(d.id))
+    .classed('highlight', d => nodeIds.has(d.id));
+  linkSelection
+    .classed('dim', d => !edgeIds.has(d.id))
+    .classed('highlight', d => edgeIds.has(d.id))
+    .attr('marker-end', d => edgeIds.has(d.id) ? 'url(#arrow-highlight)' : 'url(#arrow)');
+  linkLabelSelection
+    .classed('dim', d => !edgeIds.has(d.id))
+    .classed('highlight', d => edgeIds.has(d.id));
+
+  const selectedNodes = Array.from(nodeIds).map(id => nodeById.get(id)).filter(Boolean);
+  if (selectedNodes.length) fitNodeSet(selectedNodes);
+}
+
+function fitNodeSet(nodes) {
+  const root = document.getElementById('graph');
+  const xs = nodes.map(n => n.x).filter(Number.isFinite);
+  const ys = nodes.map(n => n.y).filter(Number.isFinite);
+  if (!xs.length || !ys.length) return;
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const width = Math.max(maxX - minX, 80);
+  const height = Math.max(maxY - minY, 80);
+  const scale = Math.min(2.5, 0.72 / Math.max(width / root.clientWidth, height / root.clientHeight));
+  const tx = root.clientWidth / 2 - scale * ((minX + maxX) / 2);
+  const ty = root.clientHeight / 2 - scale * ((minY + maxY) / 2);
+  svg.transition().duration(500).call(d3.zoom().transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
 }
 
 async function loadFindings() {

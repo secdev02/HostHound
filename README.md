@@ -6,6 +6,7 @@ This MVP now has a **module-first design** for community contributions, similar 
 
 - collector output is normalized graph JSON;
 - the graph server is **completely Python**: Flask + NetworkX + Python analyzer modules;
+- the browser graph visualization uses **D3.js** force-directed rendering;
 - built-in and community analyzer modules use the same contract;
 - community checks can be dropped into a plugin directory and loaded with `--plugin-dir`.
 
@@ -24,7 +25,7 @@ hosthound/
       dangerous_token_privileges.py
       inherited_group_edges.py
       writable_privileged_execution.py
-    static/index.html                 # Browser UI served by Flask
+    static/index.html                 # D3.js browser UI served by Flask
   collector/
     Invoke-HostHoundCollector.ps1     # Existing Windows collector
     modules/                          # PowerShell collector modules
